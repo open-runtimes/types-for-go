@@ -344,6 +344,32 @@ func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
 		stringLog += "... Log truncated due to size limit (8000 characters)"
 	}
 
+	// Echo to the real stdout/stderr, not the pipes that capture native logs
+	console := os.Stdout
+	if l.NativeLogsCache != nil {
+		console = l.NativeLogsCache
+	}
+	if xtype == LOGGER_TYPE_ERROR {
+		console = os.Stderr
+		if l.NativeErrorsCache != nil {
+			console = l.NativeErrorsCache
+		}
+	}
+
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				// Silently fail to prevent 500 errors in runtime
+				// Log write failures should not crash the runtime
+			}
+		}()
+		console.Write([]byte(stringLog + "\n"))
+	}()
+
+	if stream == nil {
+		return
+	}
+
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
