@@ -282,17 +282,25 @@ func NewLogger(status string, id string) (Logger, error) {
 			logger.Id = id
 		}
 
-		fileLogs, err := os.OpenFile("/mnt/logs/"+logger.Id+"_logs.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-		if err != nil {
-			return Logger{}, errors.New("could not prepare log file")
+		// An empty directory disables log files; logs then only reach stdout/stderr
+		logsDirectory, ok := os.LookupEnv("OPEN_RUNTIMES_LOGS_DIRECTORY")
+		if !ok {
+			logsDirectory = "/mnt/logs"
 		}
-		logger.StreamLogs = fileLogs
 
-		fileErrors, err := os.OpenFile("/mnt/logs/"+logger.Id+"_errors.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-		if err != nil {
-			return Logger{}, errors.New("could not prepare log file")
+		if logsDirectory != "" {
+			fileLogs, err := os.OpenFile(logsDirectory+"/"+logger.Id+"_logs.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
+			if err != nil {
+				return Logger{}, errors.New("could not prepare log file")
+			}
+			logger.StreamLogs = fileLogs
+
+			fileErrors, err := os.OpenFile(logsDirectory+"/"+logger.Id+"_errors.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
+			if err != nil {
+				return Logger{}, errors.New("could not prepare log file")
+			}
+			logger.StreamErrors = fileErrors
 		}
-		logger.StreamErrors = fileErrors
 	}
 
 	return logger, nil
@@ -354,8 +362,12 @@ func (l *Logger) End() {
 
 	l.Enabled = false
 
-	l.StreamLogs.Close()
-	l.StreamErrors.Close()
+	if l.StreamLogs != nil {
+		l.StreamLogs.Close()
+	}
+	if l.StreamErrors != nil {
+		l.StreamErrors.Close()
+	}
 }
 
 func (l *Logger) OverrideNativeLogs() error {
