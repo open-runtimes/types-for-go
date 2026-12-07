@@ -307,6 +307,10 @@ func NewLogger(status string, id string) (Logger, error) {
 }
 
 func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
+	if !l.Enabled {
+		return
+	}
+
 	if xnative && !l.IncludesNativeInfo {
 		l.IncludesNativeInfo = true
 		l.Write([]interface{}{"Native logs detected. Use context.Log() or context.Error() for better experience."}, xtype, xnative)
@@ -363,7 +367,7 @@ func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
 				// Log write failures should not crash the runtime
 			}
 		}()
-		console.Write([]byte(stringLog + "\n"))
+		console.Write([]byte(stringLog))
 	}()
 
 	if stream == nil {
@@ -449,7 +453,7 @@ func (l *Logger) RevertNativeLogs() {
 
 	customErrors := <-l.NativeStreamErrors
 	if customErrors != "" {
-		l.Write([]interface{}{customLogs}, LOGGER_TYPE_ERROR, true)
+		l.Write([]interface{}{customErrors}, LOGGER_TYPE_ERROR, true)
 	}
 }
 
