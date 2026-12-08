@@ -282,23 +282,35 @@ func NewLogger(status string, id string) (Logger, error) {
 			logger.Id = id
 		}
 
-		fileLogs, err := os.OpenFile("/mnt/logs/"+logger.Id+"_logs.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-		if err != nil {
-			return Logger{}, errors.New("could not prepare log file")
+		// An empty directory disables log files; logs then only reach stdout/stderr
+		logsDirectory, ok := os.LookupEnv("OPEN_RUNTIMES_LOGS_DIRECTORY")
+		if !ok {
+			logsDirectory = "/mnt/logs"
 		}
-		logger.StreamLogs = fileLogs
 
-		fileErrors, err := os.OpenFile("/mnt/logs/"+logger.Id+"_errors.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-		if err != nil {
-			return Logger{}, errors.New("could not prepare log file")
+		if logsDirectory != "" {
+			fileLogs, err := os.OpenFile(logsDirectory+"/"+logger.Id+"_logs.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
+			if err != nil {
+				return Logger{}, errors.New("could not prepare log file")
+			}
+			logger.StreamLogs = fileLogs
+
+			fileErrors, err := os.OpenFile(logsDirectory+"/"+logger.Id+"_errors.log", os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
+			if err != nil {
+				return Logger{}, errors.New("could not prepare log file")
+			}
+			logger.StreamErrors = fileErrors
 		}
-		logger.StreamErrors = fileErrors
 	}
 
 	return logger, nil
 }
 
 func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
+	if !l.Enabled {
+		return
+	}
+
 	if xnative && !l.IncludesNativeInfo {
 		l.IncludesNativeInfo = true
 		l.Write([]interface{}{"Native logs detected. Use context.Log() or context.Error() for better experience."}, xtype, xnative)
@@ -336,6 +348,32 @@ func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
 		stringLog += "... Log truncated due to size limit (8000 characters)"
 	}
 
+	// Echo to the real stdout/stderr, not the pipes that capture native logs
+	console := os.Stdout
+	if l.NativeLogsCache != nil {
+		console = l.NativeLogsCache
+	}
+	if xtype == LOGGER_TYPE_ERROR {
+		console = os.Stderr
+		if l.NativeErrorsCache != nil {
+			console = l.NativeErrorsCache
+		}
+	}
+
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				// Silently fail to prevent 500 errors in runtime
+				// Log write failures should not crash the runtime
+			}
+		}()
+		console.Write([]byte(stringLog))
+	}()
+
+	if stream == nil {
+		return
+	}
+
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -354,8 +392,12 @@ func (l *Logger) End() {
 
 	l.Enabled = false
 
-	l.StreamLogs.Close()
-	l.StreamErrors.Close()
+	if l.StreamLogs != nil {
+		l.StreamLogs.Close()
+	}
+	if l.StreamErrors != nil {
+		l.StreamErrors.Close()
+	}
 }
 
 func (l *Logger) OverrideNativeLogs() error {
@@ -411,7 +453,7 @@ func (l *Logger) RevertNativeLogs() {
 
 	customErrors := <-l.NativeStreamErrors
 	if customErrors != "" {
-		l.Write([]interface{}{customLogs}, LOGGER_TYPE_ERROR, true)
+		l.Write([]interface{}{customErrors}, LOGGER_TYPE_ERROR, true)
 	}
 }
 
