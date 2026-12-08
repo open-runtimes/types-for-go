@@ -18,6 +18,10 @@ import (
 const LOGGER_TYPE_LOG = "log"
 const LOGGER_TYPE_ERROR = "error"
 
+// Captured at load, before any request redirects os.Stdout/os.Stderr; Context keeps its own Logger copy, so its native caches are unset
+var stdout = os.Stdout
+var stderr = os.Stderr
+
 type Context struct {
 	logger Logger
 
@@ -349,15 +353,9 @@ func (l *Logger) Write(messages []interface{}, xtype string, xnative bool) {
 	}
 
 	// Echo to the real stdout/stderr, not the pipes that capture native logs
-	console := os.Stdout
-	if l.NativeLogsCache != nil {
-		console = l.NativeLogsCache
-	}
+	console := stdout
 	if xtype == LOGGER_TYPE_ERROR {
-		console = os.Stderr
-		if l.NativeErrorsCache != nil {
-			console = l.NativeErrorsCache
-		}
+		console = stderr
 	}
 
 	func() {
